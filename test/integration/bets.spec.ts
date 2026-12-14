@@ -59,6 +59,41 @@ describe('atomic bet transitions', () => {
     expect(await scores()).toMatchObject([{ player_id: 'alice', points: '15' }]);
   });
 
+  test('zero contributions need no aggregate, even when cancelled', async () => {
+    await bets.handle(settled('zero', '0.00'));
+    expect((await db.pool.query('SELECT 1 FROM player_scores')).rowCount).toBe(0);
+    expect((await db.pool.query(reconcile)).rows).toEqual([]);
+    await bets.handle(rollback('zero'));
+    await bets.handle(settled('zero', '9'));
+    expect((await db.pool.query('SELECT status FROM bets')).rows).toEqual([
+      { status: 'rolled_back' },
+    ]);
+    expect(await scores()).toEqual([]);
+  });
+
+  test('zero contributions do not lock an existing score row', async () => {
+    await bets.handle(settled('positive', '0.70'));
+    await db.transaction(async (client) => {
+      await client.query("SELECT 1 FROM player_scores WHERE player_id='alice' FOR UPDATE");
+      await bets.handle(settled('empty', '0'));
+      await bets.handle(rollback('empty'));
+    });
+    expect(Number((await scores('fractional'))[0]?.points)).toBe(0.7);
+  });
+
+  test('reconciliation still detects a missing positive fractional aggregate', async () => {
+    await bets.handle(settled('fraction', '0.70'));
+    await db.pool.query('DELETE FROM player_scores');
+    expect((await db.pool.query(reconcile)).rows).toMatchObject([
+      { player_id: 'alice', expected_usd: '0.7', actual_usd: '0' },
+    ]);
+    await expect(bets.handle(rollback('fraction'))).rejects.toThrow('Missing player aggregate');
+    expect((await db.pool.query('SELECT status FROM bets')).rows).toEqual([{ status: 'settled' }]);
+    await db.pool.query(
+      "INSERT INTO player_scores (player_id,total_profit_usd,total_per_bet_points) VALUES ('alice',0.7,0)",
+    );
+  });
+
   test('100 concurrent settlements and rollbacks apply once', async () => {
     await Promise.all(Array.from({ length: 100 }, () => bets.handle(settled('a'))));
     expect(await scores()).toMatchObject([{ points: '15' }]);

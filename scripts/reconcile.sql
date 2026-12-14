@@ -1,7 +1,8 @@
--- A consistent projection returns no rows.
+-- No aggregate is required when the active contribution is exactly zero.
+-- Players whose last win was reversed can still have a zero aggregate.
 WITH expected AS (
   SELECT player_id, sum(profit_usd) AS total, sum(floor(profit_usd)) AS whole
-  FROM bets WHERE status = 'settled'
+  FROM bets WHERE status = 'settled' AND profit_usd > 0
   GROUP BY player_id
 )
 SELECT player_id, coalesce(total, 0) AS expected_usd, coalesce(total_profit_usd, 0) AS actual_usd,

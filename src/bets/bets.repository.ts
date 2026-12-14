@@ -60,12 +60,12 @@ export class BetsRepository {
     // The condition is rechecked after waiting for any concurrent rollback.
     const {
       rows: [bet],
-    } = await client.query<{ player_id: string; profit_usd: string }>(
+    } = await client.query<{ player_id: string; profit_usd: string; zero: boolean }>(
       `UPDATE bets SET status='rolled_back',rolled_back_at=clock_timestamp()
-       WHERE bet_id=$1 AND status='settled' RETURNING player_id,profit_usd`,
+       WHERE bet_id=$1 AND status='settled' RETURNING player_id,profit_usd,profit_usd = 0 AS zero`,
       [id],
     );
-    if (!bet) return;
+    if (!bet || bet.zero) return;
     const deduction = await client.query(
       `UPDATE player_scores SET total_profit_usd=total_profit_usd-$2::numeric,
          total_per_bet_points=total_per_bet_points-floor($2::numeric), updated_at=clock_timestamp()

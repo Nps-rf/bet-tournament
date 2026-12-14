@@ -20,11 +20,11 @@ export class BetsService {
       // A replay of an old bet must not depend on today's exchange rates.
       if (await this.bets.alreadyHandled(client, bet)) return;
       const { rate, profit } = convert(bet, this.config.EXCHANGE_RATES);
-      if (await this.bets.insertSettlement(client, bet, rate, profit)) {
-        await this.bets.addProfit(client, bet.playerId, profit);
-      } else {
+      if (!(await this.bets.insertSettlement(client, bet, rate, profit))) {
         await this.bets.alreadyHandled(client, bet);
+        return;
       }
+      if (profit !== '0') await this.bets.addProfit(client, bet.playerId, profit);
     });
   }
 }

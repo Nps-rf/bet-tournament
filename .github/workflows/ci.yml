@@ -1,0 +1,39 @@
+name: CI
+on:
+  push:
+    branches: [main]
+  pull_request:
+permissions:
+  contents: read
+
+jobs:
+  verify:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version-file: .nvmrc
+          cache: npm
+      - run: npm ci
+      - run: npm run format:check
+      - run: npm run lint
+      - run: npm run typecheck
+      - run: npm run build
+      - run: npm test
+      - name: Smoke test in Compose
+        run: |
+          docker compose up --build --wait -d
+          docker compose run --rm producer demo
+          for i in {1..30}; do
+            if curl -fsS -H 'X-Player-Id: alice' http://localhost:3000/leaderboard |
+              jq -e '.top | map([.playerId, .points, .position]) == [["alice",16,1],["bob",1,2]]'; then
+              exit 0
+            fi
+            sleep 1
+          done
+          docker compose logs app
+          exit 1
+      - if: always()
+        run: docker compose down -v

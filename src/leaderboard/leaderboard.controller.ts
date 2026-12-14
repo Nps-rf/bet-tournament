@@ -1,4 +1,11 @@
-import { BadRequestException, Controller, Get, Headers } from '@nestjs/common';
+import {
+  BadRequestException,
+  Controller,
+  Get,
+  Headers,
+  ServiceUnavailableException,
+} from '@nestjs/common';
+import { databaseUnavailable } from '../database/availability';
 import { playerId } from '../bets/domain/events';
 import { LeaderboardService } from './leaderboard.service';
 
@@ -6,9 +13,16 @@ import { LeaderboardService } from './leaderboard.service';
 export class LeaderboardController {
   constructor(private readonly leaderboard: LeaderboardService) {}
   @Get()
-  get(@Headers('x-player-id') header: unknown) {
+  async get(@Headers('x-player-id') header: unknown) {
     const id = playerId.safeParse(header);
     if (!id.success) throw new BadRequestException('Expected X-Player-Id');
-    return this.leaderboard.get(id.data);
+    try {
+      return await this.leaderboard.get(id.data);
+    } catch (error) {
+      if (!databaseUnavailable(error)) throw error;
+      throw new ServiceUnavailableException('Leaderboard temporarily unavailable', {
+        cause: error,
+      });
+    }
   }
 }

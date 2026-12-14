@@ -11,6 +11,7 @@ import { Config } from '../../src/config/config';
 import { BetsService } from '../../src/bets/bets.service';
 import { BetsRepository } from '../../src/bets/bets.repository';
 import { parseEvent, SETTLED, ROLLBACK } from '../../src/bets/domain/events';
+import { LeaderboardRepository } from '../../src/leaderboard/leaderboard.repository';
 import { Database } from '../../src/database/database';
 import { declareTopology, EXCHANGE, DLQ, QUEUE } from '../../src/rabbitmq/topology';
 import { config, startPostgres, startRabbit } from '../fixtures/infra';
@@ -84,6 +85,19 @@ beforeEach(async () => {
 });
 afterEach(async () => {
   await app?.close();
+});
+
+test('a temporary database outage returns 503, distinct from an empty tournament or a broken query', async () => {
+  await start();
+  const read = jest.spyOn(app.get(LeaderboardRepository), 'read');
+  for (const code of ['ENOTFOUND', 'ECONNREFUSED', '57P03']) {
+    read.mockRejectedValueOnce(Object.assign(new Error('internal connection detail'), { code }));
+    const result = await get('alice').expect(503);
+    expect(result.text).not.toContain('internal connection detail');
+  }
+  read.mockRejectedValueOnce(Object.assign(new Error('broken query'), { code: '42601' }));
+  await get('alice').expect(500);
+  await get('alice').expect(200, { top: [], me: { playerId: 'alice', points: 0, position: null } });
 });
 
 test('demo, duplicates, unknown player, invalid header and a full rollback payload', async () => {

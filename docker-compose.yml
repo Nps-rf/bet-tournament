@@ -1,0 +1,71 @@
+x-app: &app
+  image: bet-tournament:local
+  build: .
+  environment:
+    - DATABASE_URL=postgresql://tournament:tournament@postgres:5432/tournament
+    - RABBITMQ_URL=amqp://tournament:tournament@rabbitmq:5672
+    - SCORING_MODE
+    - RANKING_MODE
+    - EXCHANGE_RATES
+    - PREFETCH
+
+services:
+  postgres:
+    image: postgres:16-alpine
+    environment:
+      POSTGRES_USER: tournament
+      POSTGRES_PASSWORD: tournament
+      POSTGRES_DB: tournament
+    ports:
+      - '127.0.0.1:${POSTGRES_PORT:-5432}:5432'
+    volumes:
+      - postgres:/var/lib/postgresql/data
+    healthcheck:
+      test: ['CMD', 'pg_isready', '-U', 'tournament', '-h', '127.0.0.1']
+      interval: 2s
+      timeout: 3s
+      retries: 30
+  rabbitmq:
+    image: rabbitmq:4-alpine
+    hostname: rabbitmq
+    environment:
+      RABBITMQ_DEFAULT_USER: tournament
+      RABBITMQ_DEFAULT_PASS: tournament
+    ports:
+      - '127.0.0.1:${AMQP_PORT:-5672}:5672'
+    volumes:
+      - rabbitmq:/var/lib/rabbitmq
+    healthcheck:
+      test: ['CMD', 'rabbitmq-diagnostics', '-q', 'check_port_connectivity']
+      interval: 4s
+      timeout: 5s
+      retries: 30
+  app:
+    <<: *app
+    command: ['sh', '-c', 'npm run migrate && exec node dist/src/main.js']
+    ports:
+      - '127.0.0.1:${PORT:-3000}:3000'
+    depends_on:
+      postgres: { condition: service_healthy }
+      rabbitmq: { condition: service_healthy }
+    healthcheck:
+      test:
+        [
+          'CMD',
+          'node',
+          '-e',
+          "fetch('http://127.0.0.1:3000/health').then(r=>process.exit(r.ok?0:1))",
+        ]
+      interval: 5s
+      timeout: 5s
+      retries: 12
+  producer:
+    <<: *app
+    profiles: [tools]
+    entrypoint: ['node', 'dist/producer/index.js']
+    depends_on:
+      app: { condition: service_healthy }
+
+volumes:
+  postgres:
+  rabbitmq:

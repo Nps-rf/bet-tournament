@@ -1,0 +1,55 @@
+{
+  "name": "bet-tournament",
+  "version": "1.0.0",
+  "description": "Event-driven tournament leaderboard with NestJS, PostgreSQL and RabbitMQ",
+  "private": true,
+  "engines": {
+    "node": ">=24"
+  },
+  "scripts": {
+    "build": "tsc -p tsconfig.build.json",
+    "start": "node dist/src/main.js",
+    "dev": "npm run build && node --env-file-if-exists=.env dist/src/main.js",
+    "producer": "tsx producer/index.ts",
+    "migrate": "node-pg-migrate up",
+    "migrate:down": "node-pg-migrate down",
+    "typecheck": "tsc --noEmit",
+    "format": "prettier --write .",
+    "format:check": "prettier --check .",
+    "lint": "eslint .",
+    "test": "jest --runInBand",
+    "test:unit": "jest --runInBand src",
+    "test:integration": "jest --runInBand test/integration",
+    "test:e2e": "jest --runInBand test/e2e",
+    "bench": "tsx scripts/benchmark.ts"
+  },
+  "dependencies": {
+    "@nestjs/common": "^11.2.12",
+    "@nestjs/core": "^11.2.12",
+    "@nestjs/platform-express": "^11.2.12",
+    "amqplib": "^0.10.9",
+    "decimal.js": "^10.6.0",
+    "node-pg-migrate": "^8.0.4",
+    "pg": "^8.23.1",
+    "reflect-metadata": "^0.2.2",
+    "rxjs": "^7.8.2",
+    "zod": "^4.6.7"
+  },
+  "devDependencies": {
+    "@eslint/js": "^9.39.5",
+    "@types/amqplib": "^0.10.8",
+    "@types/jest": "^30.0.0",
+    "@types/node": "^24.19.5",
+    "@types/pg": "^8.23.1",
+    "@types/supertest": "^7.2.1",
+    "eslint": "^9.39.5",
+    "jest": "^30.5.2",
+    "prettier": "^3.10.3",
+    "supertest": "^7.3.2",
+    "testcontainers": "^11.14.0",
+    "ts-jest": "^29.4.15",
+    "tsx": "^4.23.16",
+    "typescript": "5.9",
+    "typescript-eslint": "^8.75.0"
+  }
+}

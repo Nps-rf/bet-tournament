@@ -8,7 +8,7 @@ import {
 import { connect, Channel, ConsumeMessage } from 'amqplib';
 import { setTimeout as delay } from 'node:timers/promises';
 import { CONFIG, type Config } from '../config/config';
-import { databaseUnavailable } from '../database/availability';
+import { databaseUnavailable, readOnlyTransaction } from '../database/availability';
 import { Database } from '../database/database';
 import { declareTopology, QUEUE } from '../rabbitmq/topology';
 import { BetsService } from './bets.service';
@@ -45,7 +45,7 @@ export class BetsConsumer implements OnApplicationBootstrap, OnModuleDestroy {
     let wait = 1000;
     while (!this.stop.signal.aborted) {
       try {
-        await this.db.pool.query('SELECT 1 FROM bets LIMIT 0');
+        await this.db.assertWritable();
         await this.consume();
         wait = 1000;
       } catch (error) {
@@ -114,11 +114,13 @@ export class BetsConsumer implements OnApplicationBootstrap, OnModuleDestroy {
           channel.reject(msg, false);
           return;
         }
+        // Stop this subscription and leave the delivery unacked until we have a writer.
+        if (readOnlyTransaction(error)) throw error;
         const wait = RETRIES[attempt];
         if (wait === undefined) {
           // A database outage must not turn a whole queue of valid events into dead letters.
           if (databaseUnavailable(error)) throw error;
-          await this.db.pool.query('SELECT 1 FROM bets LIMIT 0');
+          await this.db.assertWritable();
           this.logger.error(error instanceof Error ? error.message : 'Processing failed');
           channel.reject(msg, false);
           return;

@@ -10,7 +10,7 @@ export class HealthController {
   ) {}
   @Get()
   async check() {
-    const postgres = await this.db.pool.query('SELECT 1 FROM bets,player_scores LIMIT 0').then(
+    const postgres = await this.db.assertWritable().then(
       () => true,
       () => false,
     );

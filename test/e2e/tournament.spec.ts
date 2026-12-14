@@ -100,6 +100,46 @@ test('a temporary database outage returns 503, distinct from an empty tournament
   await get('alice').expect(200, { top: [], me: { playerId: 'alice', points: 0, position: null } });
 });
 
+test('a read-only writer pauses consumption until the pending rollback can commit', async () => {
+  await start();
+  publish(SETTLED, settled('reverse-me').data);
+  await flush();
+  expect((await get('alice')).body.me.points).toBe(15);
+
+  const admin = await db.pool.connect();
+  try {
+    // PostgreSQL applies database defaults at login. Retire every pre-failover session.
+    await admin.query('ALTER DATABASE postgres SET default_transaction_read_only TO on');
+    const pool = app.get(Database).pool;
+    const clients = await Promise.all(
+      Array.from({ length: pool.totalCount }, () => pool.connect()),
+    );
+    for (const client of clients) client.release(true);
+    publish(ROLLBACK, { betId: 'reverse-me' });
+    await channel.waitForConfirms();
+    await eventually(async () => {
+      expect(await channel.checkQueue(QUEUE)).toMatchObject({ consumerCount: 0, messageCount: 1 });
+      await request(app.getHttpServer())
+        .get('/health')
+        .expect(503)
+        .expect({ postgres: false, rabbitmq: false });
+    });
+    expect((await channel.checkQueue(DLQ)).messageCount).toBe(0);
+    expect((await get('alice')).body.me.points).toBe(15);
+  } finally {
+    await admin.query('ALTER DATABASE postgres RESET default_transaction_read_only');
+    admin.release();
+  }
+  await eventually(async () => {
+    await request(app.getHttpServer()).get('/health').expect(200);
+    expect((await get('alice')).body.me.points).toBe(0);
+  });
+  expect((await channel.checkQueue(DLQ)).messageCount).toBe(0);
+  expect((await db.pool.query("SELECT status FROM bets WHERE bet_id='reverse-me'")).rows).toEqual([
+    { status: 'rolled_back' },
+  ]);
+});
+
 test('demo, duplicates, unknown player, invalid header and a full rollback payload', async () => {
   await start();
   await request(app.getHttpServer()).get('/leaderboard').expect(400);
@@ -149,10 +189,16 @@ test('loss of the channel after COMMIT redelivers the event without incrementing
 
 test('retries an interrupted write and consumers reconnect after a broker restart', async () => {
   await start();
-  jest.spyOn(app.get(BetsRepository), 'addProfit').mockRejectedValueOnce(new Error('interrupted'));
+  const writes = jest
+    .spyOn(app.get(BetsRepository), 'addProfit')
+    .mockImplementationOnce(async (client) => {
+      await client.query('SELECT pg_terminate_backend(pg_backend_pid())');
+    });
   publish(SETTLED, settled('retry').data);
   await flush();
   expect((await get('alice')).body.me.points).toBe(15);
+  expect(writes).toHaveBeenCalledTimes(2);
+  expect((await channel.checkQueue(DLQ)).messageCount).toBe(0);
   await publisher.close();
   expect((await rabbit.exec(['rabbitmqctl', 'stop_app'])).exitCode).toBe(0);
   await eventually(async () => {

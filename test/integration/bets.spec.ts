@@ -1,3 +1,5 @@
+import { execFile } from 'node:child_process';
+import { promisify } from 'node:util';
 import { readFileSync } from 'node:fs';
 import type { StartedTestContainer } from 'testcontainers';
 import { Database } from '../../src/database/database';
@@ -45,6 +47,18 @@ describe('atomic bet transitions', () => {
   afterEach(async () => {
     expect((await db.pool.query(reconcile)).rows).toEqual([]);
   });
+  test('survives a disconnected transaction and safely retries in the same process', async () => {
+    await promisify(execFile)(
+      process.execPath,
+      ['--require', 'tsx/cjs', 'test/fixtures/transaction-worker.ts'],
+      {
+        env: { ...process.env, TEST_DATABASE_URL: cfg.DATABASE_URL },
+        timeout: 20000,
+      },
+    );
+    expect(await scores()).toMatchObject([{ player_id: 'alice', points: '15' }]);
+  });
+
   test('100 concurrent settlements and rollbacks apply once', async () => {
     await Promise.all(Array.from({ length: 100 }, () => bets.handle(settled('a'))));
     expect(await scores()).toMatchObject([{ points: '15' }]);

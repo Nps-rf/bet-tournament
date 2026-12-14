@@ -25,3 +25,8 @@ export function databaseUnavailable(error: unknown): boolean {
     /^(Connection terminated|timeout exceeded when trying to connect)/i.test(error.message)
   );
 }
+
+// SQLSTATE read_only_sql_transaction. Reads may still work on this connection.
+export function readOnlyTransaction(error: unknown): boolean {
+  return typeof error === 'object' && error !== null && 'code' in error && error.code === '25006';
+}

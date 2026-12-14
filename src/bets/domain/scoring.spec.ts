@@ -41,6 +41,11 @@ describe('net winnings', () => {
     { currency: 'eur' },
     { winAmount: 0.0000000000001 },
     { settledAt: 'today' },
+    { settledAt: '0000-01-01T12:00:00Z' },
+    { settledAt: '2026-01-01T12:00:00+16:00' },
+    { settledAt: '2026-01-01T12:00:00-16:00' },
+    { betId: 1.5 },
+    { playerId: 1.5 },
     { settledAt: '2026-01-01T12:00:00.1234567Z' },
     { betId: null },
   ])('rejects invalid %j', (change) => {
@@ -48,6 +53,23 @@ describe('net winnings', () => {
       'invalid_settlement',
     );
   });
+  test('accepts the largest PostgreSQL offset and six fractional digits', () => {
+    const raw = JSON.stringify({ ...bet, settledAt: '2026-01-01T12:00:00.123456+15:59' });
+    expect(parseEvent(SETTLED, raw).type).toBe(SETTLED);
+  });
+  test('normalizes numeric zero and preserves a 128-digit integer ID', () => {
+    expect(parseEvent(ROLLBACK, '{"betId":-0.00e+3}').data).toEqual({ betId: '0' });
+    expect(parseEvent(ROLLBACK, '{"betId":1e127}').data).toEqual({ betId: '1' + '0'.repeat(127) });
+  });
+  test.each(['0042', '42.0', '4.2e1'])('preserves opaque string ID %s', (betId) => {
+    expect(parseEvent(ROLLBACK, JSON.stringify({ betId })).data).toEqual({ betId });
+  });
+  test.each(['1e128', '1e1000000000', '1e-999999999999999999'])(
+    'rejects invalid ID %s before expansion',
+    (token) => {
+      expect(() => parseEvent(ROLLBACK, '{"betId":' + token + '}')).toThrow('invalid_rollback');
+    },
+  );
   test('accepts both rollback formats and ignores supplied amounts', () => {
     const event = parseEvent(ROLLBACK, '{"betId":"x"}');
     expect(parseEvent(ROLLBACK, JSON.stringify(bet))).toEqual(event);

@@ -140,6 +140,40 @@ test('a read-only writer pauses consumption until the pending rollback can commi
   ]);
 });
 
+test('equivalent numeric IDs settle once and cancel across JSON encodings', async () => {
+  await start();
+  const raw = (betId: string, playerId: string) =>
+    Buffer.from(
+      JSON.stringify({
+        ...settled('unused').data,
+        betId: JSON.rawJSON(betId),
+        playerId: JSON.rawJSON(playerId),
+      }),
+    );
+  const player = '9007199254740993';
+  channel.publish(EXCHANGE, SETTLED, raw('42', player));
+  channel.publish(EXCHANGE, SETTLED, raw('42.0', '90071992547409930e-1'));
+  publish(SETTLED, settled('0042', '7', player).data);
+  await flush();
+  expect((await get(player)).body.me.points).toBe(22);
+  channel.publish(EXCHANGE, ROLLBACK, Buffer.from('{"betId":4.2e1}'));
+  await channel.waitForConfirms();
+  await eventually(async () => {
+    expect((await get(player)).body.me.points).toBe(7);
+  });
+  expect((await channel.checkQueue(DLQ)).messageCount).toBe(0);
+  expect(
+    (
+      await db.pool.query('SELECT bet_id,status FROM bets WHERE player_id=$1 ORDER BY bet_id', [
+        player,
+      ])
+    ).rows,
+  ).toEqual([
+    { bet_id: '0042', status: 'settled' },
+    { bet_id: '42', status: 'rolled_back' },
+  ]);
+});
+
 test('demo, duplicates, unknown player, invalid header and a full rollback payload', async () => {
   await start();
   await request(app.getHttpServer()).get('/leaderboard').expect(400);

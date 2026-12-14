@@ -18,7 +18,7 @@
     "format:check": "prettier --check .",
     "lint": "eslint .",
     "test": "jest --runInBand",
-    "test:unit": "jest --runInBand src",
+    "test:unit": "jest --runInBand src test/unit",
     "test:integration": "jest --runInBand test/integration",
     "test:e2e": "jest --runInBand test/e2e",
     "bench": "tsx scripts/benchmark.ts"

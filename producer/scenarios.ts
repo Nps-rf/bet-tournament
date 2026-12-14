@@ -1,6 +1,7 @@
 import { parseArgs } from 'node:util';
 import { ROLLBACK, SETTLED, parseEvent } from '../src/bets/domain/events';
 
+const MODULUS = 2147483647;
 const date = '2026-01-10T12:00:00Z';
 function settlement(
   betId: string,
@@ -92,8 +93,9 @@ export function* scenarios(args: string[]) {
       const players = integer('players', values.players ?? '1000');
       const count = integer('bets', values.bets ?? '10000');
       const seed = integer('seed', values.seed ?? '42');
-      let state = seed % 2147483647;
-      const random = () => (state = (state * 16807) % 2147483647);
+      if (seed >= MODULUS) throw new Error('Expected --seed between 1 and 2147483646');
+      let state = seed;
+      const random = () => (state = (state * 16807) % MODULUS);
       for (let i = 0; i < count; i++) {
         const player = random() % players;
         const cents = random() % 50000;
